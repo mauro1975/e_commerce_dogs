@@ -536,8 +536,9 @@ document.getElementById('editProductCategory')?.addEventListener('change', funct
 });
 
 function markDeleteProductImg(btn, idx) {
-    const cb  = document.getElementById('delProductImg_' + idx);
-    const img = btn.previousElementSibling;
+    const cb = document.getElementById('delProductImg_' + idx);
+    const card = btn.closest('[id^="productImgCard_"]');
+    const img = card ? card.querySelector('img') : null;
     if (!cb || !img) return;
     if (cb.checked) {
         cb.checked = false;

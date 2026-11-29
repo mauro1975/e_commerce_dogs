@@ -307,10 +307,12 @@ class AdminWebController extends Controller
             ? $product->images
             : (json_decode($product->images ?? '[]', true) ?? []);
 
-        foreach ($request->input('delete_product_images', []) as $delPath) {
-            if (! is_string($delPath) || $delPath === '') {
-                continue;
-            }
+        $deletedGalleryPaths = array_values(array_filter(
+            array_map('strval', $request->input('delete_product_images', [])),
+            fn ($p) => $p !== ''
+        ));
+
+        foreach ($deletedGalleryPaths as $delPath) {
             $abs = public_path($delPath);
             if (file_exists($abs)) {
                 @unlink($abs);
@@ -404,6 +406,26 @@ class AdminWebController extends Controller
         $this->applyCategorySizeRules($category, $selectedSizes);
         $data['available_sizes'] = array_values($selectedSizes);
 
+        // Foto rimosse dalla galleria principale: togli anche dai colori (altrimenti il merge le reinserisce)
+        if ($deletedGalleryPaths !== []) {
+            $data['available_colors'] = array_values(array_map(function ($col) use ($deletedGalleryPaths) {
+                if (empty($col['images']) || ! is_array($col['images'])) {
+                    return $col;
+                }
+                $col['images'] = array_values(array_filter(
+                    $col['images'],
+                    fn ($p) => ! in_array($p, $deletedGalleryPaths, true)
+                ));
+                if ($col['images'] === []) {
+                    unset($col['images'], $col['image']);
+                } else {
+                    $col['image'] = $col['images'][0];
+                }
+
+                return $col;
+            }, $data['available_colors']));
+        }
+
         // Keep gallery JSON in sync when a color photo is removed
         foreach ($deleteColorImages as $paths) {
             foreach ($paths as $delPath) {
@@ -418,9 +440,16 @@ class AdminWebController extends Controller
         $allColorImgs = [];
         foreach ($data['available_colors'] as $col) {
             foreach ($col['images'] ?? (isset($col['image']) ? [$col['image']] : []) as $img) {
+                if ($deletedGalleryPaths !== [] && in_array($img, $deletedGalleryPaths, true)) {
+                    continue;
+                }
                 $allColorImgs[] = $img;
             }
         }
+        $galleryImages = array_values(array_filter(
+            $galleryImages,
+            fn ($p) => ! in_array($p, $deletedGalleryPaths, true)
+        ));
         $mergedImages = array_values(array_unique(array_merge($galleryImages, $allColorImgs)));
         $data['images'] = $mergedImages;
         $data['image']  = $mergedImages[0] ?? null;

@@ -216,6 +216,33 @@ return [
     'pdp_size_guide_col_chest'  => 'Circonferenza torace',
     'pdp_size_guide_col_weight' => 'Peso appr.',
 
+    'pdp_harness_size_guide_intro' => 'Utilizza un metro da sarta per misurare la circonferenza della base del collo e del torace',
+    'pdp_harness_size_guide_col_chest' => 'Circonferenza torace',
+    'pdp_harness_size_guide_col_neck_base' => 'Base collo',
+    'pdp_harness_size_guide_col_weight' => 'Peso indicativo del cane',
+    'pdp_harness_size_guide' => [
+        'XS' => [
+            'chest' => 'da 25 cm a 34 cm',
+            'neck_base' => '30 cm',
+            'weight' => '1,5 kg - 2,5 kg',
+        ],
+        'S' => [
+            'chest' => 'da 34 cm a 43 cm',
+            'neck_base' => '34 cm',
+            'weight' => '2,5 kg - 4 kg',
+        ],
+        'M' => [
+            'chest' => 'da 39 cm a 48 cm',
+            'neck_base' => '37 cm',
+            'weight' => '4 kg - 6 kg',
+        ],
+        'L' => [
+            'chest' => 'da 44 cm a 53 cm',
+            'neck_base' => '40 cm',
+            'weight' => '6 kg - 8 kg',
+        ],
+    ],
+
     'pdp_leather_care_link'  => 'Cura e Manutenzione',
     'pdp_leather_care_title' => 'Cura e manutenzione',
     'pdp_leather_care_intro' => 'Questo accessorio è realizzato in pregiata pelle bovina mezzo fiore dal colore omogeneo e dall\'elegante aspetto semiopaco. Lavorata con un attento procedimento di bottalatura che le dona una grana naturale e un inconfondibile tatto setoso. Per preservarne intatta la morbidezza e la brillantezza dei dettagli nel tempo, ti consigliamo di seguire queste semplici accortezze:',

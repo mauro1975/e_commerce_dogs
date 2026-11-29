@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use App\Support\CollarSizeOptions;
+use App\Support\HarnessSizeGuide;
 use App\Support\LeashSizeOptions;
 use App\Support\PdpSizeGuide;
 use App\Support\ProductStock;
@@ -128,10 +129,14 @@ class ShopController extends Controller
             $catalogSizeRows = LeashSizeOptions::forProductSizes($product->category, $sizes);
         }
 
-        $showSizeChart = ($product->category?->slug === 'maglioncini') || (! $isCatalogSizeProduct && ! empty($sizes));
-        $sizeGuide = $showSizeChart
-            ? PdpSizeGuide::build($product, $sizes)
-            : ['rows' => [], 'guideRows' => [], 'active' => false, 'maxChest' => 1.0];
+        $showSizeChart = ($product->category?->slug === 'maglioncini') || $isHarnessProduct || (! $isCatalogSizeProduct && ! empty($sizes));
+        if ($showSizeChart && $isHarnessProduct) {
+            $sizeGuide = HarnessSizeGuide::build($sizes);
+        } elseif ($showSizeChart) {
+            $sizeGuide = PdpSizeGuide::build($product, $sizes);
+        } else {
+            $sizeGuide = ['rows' => [], 'guideRows' => [], 'active' => false, 'maxChest' => 1.0];
+        }
 
         $pdpGuideRows = $sizeGuide['guideRows'];
         $pdpSizeGuideActive = $sizeGuide['active'];

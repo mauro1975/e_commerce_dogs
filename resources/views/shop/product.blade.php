@@ -746,7 +746,11 @@
 </div>{{-- /.pdp-wrap --}}
 
 @if($showSizeChart && ($pdpSizeGuideActive ?? false))
-    @include('partials.pdp-size-guide-modal', ['guideRows' => $pdpGuideRows])
+    @if($isHarnessProduct ?? false)
+        @include('partials.pdp-harness-size-guide-modal', ['guideRows' => $pdpGuideRows])
+    @else
+        @include('partials.pdp-size-guide-modal', ['guideRows' => $pdpGuideRows])
+    @endif
 @endif
 @if($showLeatherCare)
     @include('partials.pdp-leather-care-modal')

@@ -210,6 +210,33 @@ return [
     'pdp_size_guide_col_chest'  => 'Chest circumference',
     'pdp_size_guide_col_weight' => 'Approx. weight',
 
+    'pdp_harness_size_guide_intro' => 'Use a soft tape measure to measure neck base and chest circumference.',
+    'pdp_harness_size_guide_col_chest' => 'Chest circumference',
+    'pdp_harness_size_guide_col_neck_base' => 'Neck base',
+    'pdp_harness_size_guide_col_weight' => 'Indicative dog weight',
+    'pdp_harness_size_guide' => [
+        'XS' => [
+            'chest' => '25 cm to 34 cm',
+            'neck_base' => '30 cm',
+            'weight' => '1.5 kg – 2.5 kg',
+        ],
+        'S' => [
+            'chest' => '34 cm to 43 cm',
+            'neck_base' => '34 cm',
+            'weight' => '2.5 kg – 4 kg',
+        ],
+        'M' => [
+            'chest' => '39 cm to 48 cm',
+            'neck_base' => '37 cm',
+            'weight' => '4 kg – 6 kg',
+        ],
+        'L' => [
+            'chest' => '44 cm to 53 cm',
+            'neck_base' => '40 cm',
+            'weight' => '6 kg – 8 kg',
+        ],
+    ],
+
     'pdp_leather_care_link'  => 'Care & Maintenance',
     'pdp_leather_care_title' => 'Care & maintenance',
     'pdp_leather_care_intro' => 'This accessory is crafted from fine half-grain bovine leather with an even colour and an elegant semi-matte finish. It is tanned with care to give a natural grain and a unmistakably silky feel. To keep its softness and the shine of its details over time, we recommend these simple steps:',

@@ -4,9 +4,12 @@
     </IfModule>
 
     RewriteEngine On
-    # Server in produzione (DocumentRoot = public): base /
-    # XAMPP in http://localhost/e_commerce_dogs/public → imposta /e_commerce_dogs/
-    RewriteBase /
+    <If "%{HTTP_HOST} =~ /^localhost(:\d+)?$/">
+        RewriteBase /e_commerce_dogs/
+    </If>
+    <Else>
+        RewriteBase /
+    </Else>
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .

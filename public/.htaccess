@@ -4,7 +4,9 @@
     </IfModule>
 
     RewriteEngine On
-    RewriteBase /e_commerce_dogs/
+    # Server in produzione (DocumentRoot = public): base /
+    # XAMPP in http://localhost/e_commerce_dogs/public → imposta /e_commerce_dogs/
+    RewriteBase /
 
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .

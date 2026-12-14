@@ -509,10 +509,25 @@
         $colorImgsMap[$colName] = array_map(fn($p) => asset($p), $colImgs);
     }
 
+    $collarVariantImgsMap = $collarVariantImgsMap ?? [];
+    $usesPerSizeColorImagesPdp = $usesPerSizeColorImages ?? (($isCollarProduct ?? false) || ($isHarnessProduct ?? false));
+
     // Override initial display with first color's images if available
     if (!empty($colors)) {
-        $firstColImgs = !empty($colors[0]['images']) ? $colors[0]['images'] : (!empty($colors[0]['image']) ? [$colors[0]['image']] : []);
-        if (!empty($firstColImgs)) $imgs = $firstColImgs;
+        $firstCol = $colors[0];
+        $firstColName = $firstCol['name'] ?? '';
+        $firstSize = $sizes[0] ?? null;
+        if ($usesPerSizeColorImagesPdp && $firstColName !== '') {
+            $firstPaths = \App\Support\CollarVariantImages::pathsForColorAndSize($firstCol, $firstSize);
+            if (!empty($firstPaths)) {
+                $imgs = $firstPaths;
+            }
+        } else {
+            $firstColImgs = !empty($firstCol['images']) ? $firstCol['images'] : (!empty($firstCol['image']) ? [$firstCol['image']] : []);
+            if (!empty($firstColImgs)) {
+                $imgs = $firstColImgs;
+            }
+        }
     }
 
     $firstColorName = !empty($colors[0]['name']) ? $colors[0]['name'] : '';
@@ -773,6 +788,8 @@
 @push('scripts')
 <script>
 const colorImages = @json($colorImgsMap);
+const collarVariantImages = @json($collarVariantImgsMap);
+const pdpUsesPerSizeImages = @json($usesPerSizeColorImagesPdp ?? false);
 const pdpBaseName = @json($product->name);
 const pdpPreloaded = new Set();
 let pdpGalleryImgs = [];
@@ -887,6 +904,7 @@ function initCollarSizeSelect() {
             trigger.classList.remove('is-open');
             panel.hidden = true;
             trigger.setAttribute('aria-expanded', 'false');
+            if (pdpUsesPerSizeImages) refreshPdpImagesForVariant();
         });
     });
 
@@ -941,14 +959,36 @@ function setImgSrc(img, src, alt) {
     if (img.complete) reveal();
 }
 
+function resolvePdpImages(color, size) {
+    if (pdpUsesPerSizeImages && collarVariantImages && color) {
+        const bySize = collarVariantImages[color];
+        if (bySize) {
+            if (size && bySize[size]?.length) return bySize[size];
+            if (bySize._default?.length) return bySize._default;
+        }
+    }
+    return colorImages[color] || [];
+}
+
+function pdpSelectedSize() {
+    const el = document.getElementById('selectedSize');
+    return el ? String(el.value || '').trim() : '';
+}
+
+function refreshPdpImagesForVariant() {
+    const color = pdpCurrentColor();
+    const size = pdpSelectedSize();
+    const imgs = resolvePdpImages(color, size);
+    if (imgs.length) updatePdpImages(imgs, color);
+}
+
 function selectColor(name, el) {
     document.querySelectorAll('.pdp-color-swatch').forEach(s => s.classList.remove('active'));
     el.classList.add('active');
     document.getElementById('selectedColor').value = name;
     document.getElementById('colorLabel').textContent = name;
     updatePdpVariantTitle(name);
-    const imgs = colorImages[name] || [];
-    if (imgs.length) updatePdpImages(imgs, name);
+    refreshPdpImagesForVariant();
     if (pdpIsCatalogSizeProduct) refreshCollarSizeOptions();
 }
 
@@ -1134,6 +1174,7 @@ function selectSize(size, el) {
     el.classList.add('active');
     document.getElementById('selectedSize').value = size;
     document.getElementById('sizeLabel').textContent = size;
+    if (pdpUsesPerSizeImages) refreshPdpImagesForVariant();
 }
 function changeQty(delta) {
     const input = document.getElementById('qtyInput');

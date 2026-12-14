@@ -132,6 +132,9 @@
                     <h5 style="font-weight:700;margin-bottom:20px;">Colori e taglie</h5>
                     <p style="font-size:13px;color:#888;margin:-12px 0 16px;">
                         I colori si gestiscono in <a href="{{ route('admin.colors') }}">Admin → Colori</a>.
+                        @if($usesPerSizeColorImages ?? (($isCollarProduct ?? false) || ($isHarnessProduct ?? false)))
+                            <br>Per <strong>collari e pettorine</strong>, carica le foto per ogni <strong>colore e taglia</strong> (seleziona prima le taglie sotto).
+                        @endif
                     </p>
                     @php
                         $currentColors = is_array($product->available_colors)
@@ -149,6 +152,7 @@
                         $isCollarProduct = $isCollarProduct ?? false;
                         $isLeashProduct = $isLeashProduct ?? false;
                         $isHarnessProduct = $isHarnessProduct ?? false;
+                        $usesPerSizeColorImages = $usesPerSizeColorImages ?? ($isCollarProduct || $isHarnessProduct);
                         $isCatalogSizeProduct = $isCatalogSizeProduct ?? ($isCollarProduct || $isLeashProduct || $isHarnessProduct);
                         $catalogSizePresets = $catalogSizePresets ?? [];
                         $collarCategoryId = $collarCategoryId ?? null;
@@ -208,6 +212,52 @@
                                     <strong style="font-size:13px;">{{ $colorName }}</strong>
                                 </div>
 
+                                @if($usesPerSizeColorImages)
+                                    @php
+                                        $imagesBySize = is_array($existing['images_by_size'] ?? null) ? $existing['images_by_size'] : [];
+                                    @endphp
+                                    <div class="collar-color-sizes-wrap">
+                                    @foreach($sizeOptions as $sizeCode)
+                                        @php
+                                            $sizeVisible = in_array($sizeCode, $currentSizes);
+                                            $sizeSlug = $slugName.'-'.Str::slug($sizeCode);
+                                            $sizeImgs = $imagesBySize[$sizeCode] ?? [];
+                                            $sizeLabel = $catalogSizeLabelMap[$sizeCode] ?? $sizeCode;
+                                        @endphp
+                                        <div class="collar-size-img-block"
+                                             data-collar-size="{{ $sizeCode }}"
+                                             style="display:{{ $sizeVisible ? 'block' : 'none' }};border-top:1px solid #e8e8e8;margin-top:10px;padding-top:10px;">
+                                            <div style="font-size:12px;font-weight:600;margin-bottom:8px;color:#444;">
+                                                Taglia <strong>{{ $sizeCode }}</strong>
+                                                <span style="font-weight:400;color:#888;">— {{ $sizeLabel }}</span>
+                                            </div>
+                                            @if(!empty($sizeImgs))
+                                            <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+                                                @foreach($sizeImgs as $idx => $existImg)
+                                                <div style="position:relative;" id="imgCard_{{ $sizeSlug }}_{{ $idx }}">
+                                                    <img src="{{ asset($existImg) }}" alt=""
+                                                         style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #ddd;">
+                                                    <button type="button"
+                                                            style="position:absolute;top:-7px;right:-7px;background:#e53935;color:#fff;border:none;border-radius:50%;width:20px;height:20px;font-size:11px;cursor:pointer;"
+                                                            onclick="markDeleteImg(this,'{{ $sizeSlug }}','{{ $idx }}')"
+                                                            title="Elimina">&times;</button>
+                                                    <input type="checkbox"
+                                                           name="delete_color_size_images[{{ $colorName }}][{{ $sizeCode }}][]"
+                                                           value="{{ $existImg }}"
+                                                           style="display:none;"
+                                                           id="delCheck_{{ $sizeSlug }}_{{ $idx }}">
+                                                </div>
+                                                @endforeach
+                                            </div>
+                                            @endif
+                                            <div id="editColorNewPreviews_{{ $sizeSlug }}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px;"></div>
+                                            <input type="file" name="color_size_images[{{ $colorName }}][{{ $sizeCode }}][]"
+                                                   class="form-control form-control-sm" accept="image/*" multiple
+                                                   onchange="previewEditColorImgs(this, '{{ $sizeSlug }}')">
+                                        </div>
+                                    @endforeach
+                                    </div>
+                                @else
                                 {{-- Existing images grid --}}
                                 @if(!empty($existingImgs))
                                 <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
@@ -229,16 +279,15 @@
                                 </div>
                                 @endif
 
-                                {{-- Preview newly selected files --}}
                                 <div id="editColorNewPreviews_{{ $slugName }}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;"></div>
 
-                                {{-- Upload more --}}
                                 <label style="font-size:12px;color:#555;display:block;margin-bottom:4px;">
                                     {{ empty($existingImgs) ? 'Carica foto' : 'Aggiungi altre foto' }}
                                 </label>
                                 <input type="file" name="color_images[{{ $colorName }}][]"
                                        class="form-control form-control-sm" accept="image/*" multiple
                                        onchange="previewEditColorImgs(this, '{{ $slugName }}')">
+                                @endif
                             </div>
                         @endforeach
                     </div>
@@ -262,6 +311,7 @@
                             @foreach($sizeOptions as $size)
                                 <label class="edit-size-label" style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:14px;max-width:100%;">
                                     <input type="checkbox" name="sizes[]" value="{{ $size }}"
+                                           class="edit-size-cb"
                                            {{ in_array($size, $currentSizes) ? 'checked' : '' }}>
                                     @if($isCatalogSizeProduct && isset($catalogSizeLabelMap[$size]))
                                         <span style="font-size:13px;line-height:1.35;">{{ $catalogSizeLabelMap[$size] }}</span>
@@ -534,6 +584,17 @@ function toggleEditProductSizesBlock(show) {
 document.getElementById('editProductCategory')?.addEventListener('change', function () {
     toggleEditProductSizesBlock(editProductCategorySizeMode(this) !== 'none');
 });
+
+function syncCollarSizeImgBlocks() {
+    const active = [...document.querySelectorAll('#editSizesCheckboxes .edit-size-cb:checked')].map(cb => cb.value);
+    document.querySelectorAll('.collar-size-img-block').forEach(block => {
+        block.style.display = active.includes(block.dataset.collarSize) ? 'block' : 'none';
+    });
+}
+document.querySelectorAll('#editSizesCheckboxes .edit-size-cb').forEach(cb => {
+    cb.addEventListener('change', syncCollarSizeImgBlocks);
+});
+syncCollarSizeImgBlocks();
 
 function markDeleteProductImg(btn, idx) {
     const cb = document.getElementById('delProductImg_' + idx);

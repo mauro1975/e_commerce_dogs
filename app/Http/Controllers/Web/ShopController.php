@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Models\Product;
 use App\Support\CollarSizeOptions;
+use App\Support\CollarVariantImages;
 use App\Support\HarnessSizeGuide;
 use App\Support\LeashSizeOptions;
 use App\Support\PdpSizeGuide;
@@ -25,7 +26,9 @@ class ShopController extends Controller
     {
         $category = Category::where('slug', $slug)->where('is_active', true)->firstOrFail();
 
-        $query = Product::where('category_id', $category->id)->where('is_active', true);
+        $query = Product::with('category')
+            ->where('category_id', $category->id)
+            ->where('is_active', true);
 
         match($request->input('sort')) {
             'price_asc'  => $query->orderBy('price'),
@@ -34,27 +37,20 @@ class ShopController extends Controller
             default      => $query->orderBy('name'),
         };
 
-        $categoryItems = collect();
-
-        if ($slug === 'maglioncini') {
-            $products = $query->get();
-            $categoryItems = $this->maglionciniItemsByColor($products);
-            $productsPaginated = false;
-        } else {
-            $products = $query->paginate(12)->withQueryString();
-            $productsPaginated = true;
-        }
+        $products = $query->get();
+        $categoryItems = $this->categoryItemsByColor($products);
+        $productsPaginated = false;
 
         return view('shop.category', compact('category', 'products', 'productsPaginated', 'categoryItems'));
     }
 
     /**
-     * One grid card per sweater color (image + title include color name).
+     * Una card in griglia per ogni colore disponibile (titolo + foto del colore).
      *
      * @param  Collection<int, Product>  $products
      * @return Collection<int, array{product: Product, color: ?string, thumb: ?string}>
      */
-    private function maglionciniItemsByColor(Collection $products): Collection
+    private function categoryItemsByColor(Collection $products): Collection
     {
         $items = collect();
 
@@ -63,6 +59,12 @@ class ShopController extends Controller
             if (! is_array($colors)) {
                 $colors = json_decode($colors, true) ?? [];
             }
+
+            $sizes = is_array($product->available_sizes)
+                ? $product->available_sizes
+                : (json_decode($product->available_sizes ?? '[]', true) ?? []);
+
+            $usesPerSizeImages = CollarVariantImages::categoryUsesPerSizeImages($product->category?->slug);
 
             $fallbackImgs = is_array($product->images)
                 ? $product->images
@@ -74,6 +76,7 @@ class ShopController extends Controller
                     'color'   => null,
                     'thumb'   => $fallbackImgs[0] ?? $product->image,
                 ]);
+
                 continue;
             }
 
@@ -83,14 +86,18 @@ class ShopController extends Controller
                     continue;
                 }
 
-                $colorImgs = [];
+                $thumb = null;
                 if (is_array($col)) {
-                    $colorImgs = ! empty($col['images'])
-                        ? $col['images']
-                        : (! empty($col['image']) ? [$col['image']] : []);
+                    $thumb = CollarVariantImages::listingThumbnailForColor($col, $sizes);
                 }
 
-                $thumb = $colorImgs[0] ?? $fallbackImgs[0] ?? $product->image;
+                if ($usesPerSizeImages) {
+                    if ($thumb === null) {
+                        continue;
+                    }
+                } else {
+                    $thumb = $thumb ?? $fallbackImgs[0] ?? $product->image;
+                }
 
                 $items->push([
                     'product' => $product,
@@ -141,6 +148,19 @@ class ShopController extends Controller
         $pdpGuideRows = $sizeGuide['guideRows'];
         $pdpSizeGuideActive = $sizeGuide['active'];
 
+        $usesPerSizeColorImages = $isCollarProduct || $isHarnessProduct;
+        $collarVariantImgsMap = [];
+        if ($usesPerSizeColorImages) {
+            $colorsForMap = is_array($product->available_colors)
+                ? $product->available_colors
+                : (json_decode($product->available_colors ?? '[]', true) ?? []);
+            $collarVariantImgsMap = CollarVariantImages::pdpAssetMap(
+                $colorsForMap,
+                $sizes,
+                fn (string $path) => asset($path)
+            );
+        }
+
         $variantStockMap = [];
         $fallbackStock = (int) ($product->stock ?? 0);
         $usesProductPool = ProductStock::usesProductPool($product);
@@ -162,11 +182,13 @@ class ShopController extends Controller
             'isCollarProduct',
             'isLeashProduct',
             'isHarnessProduct',
+            'usesPerSizeColorImages',
             'isCatalogSizeProduct',
             'catalogSizeRows',
             'variantStockMap',
             'fallbackStock',
-            'usesProductPool'
+            'usesProductPool',
+            'collarVariantImgsMap'
         ));
     }
 

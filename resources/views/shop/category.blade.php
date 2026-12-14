@@ -101,7 +101,7 @@
     @php $activeSort = request('sort'); @endphp
 
     @php
-        $useColorGrid = $isMaglionciniCat && isset($categoryItems) && $categoryItems->isNotEmpty();
+        $useColorGrid = isset($categoryItems) && $categoryItems->isNotEmpty();
         $productTotal = $useColorGrid
             ? $categoryItems->count()
             : (($productsPaginated ?? true) ? $products->total() : $products->count());
@@ -140,7 +140,7 @@
                         if ($colorName) {
                             $productUrl .= '?color=' . rawurlencode($colorName);
                         }
-                        $showCashmereBadge = str_starts_with($product->name, 'Maglioncino');
+                        $showCashmereBadge = $isMaglionciniCat && str_starts_with($product->name, 'Maglioncino');
                     @endphp
                     <a href="{{ $productUrl }}" class="cat-product-card">
                         <div class="cat-product-img">

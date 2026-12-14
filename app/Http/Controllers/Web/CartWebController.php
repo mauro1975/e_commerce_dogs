@@ -9,6 +9,7 @@ use App\Models\Discount;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Support\CollarVariantImages;
 use App\Support\ProductStock;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -66,8 +67,13 @@ class CartWebController extends Controller
                 ? $product->available_colors
                 : (json_decode($product->available_colors ?? '[]', true) ?? []);
             foreach ($cols as $col) {
-                if (is_array($col) && ($col['name'] ?? '') === $data['color'] && !empty($col['image'])) {
-                    $cartImage = $col['image'];
+                if (is_array($col) && ($col['name'] ?? '') === $data['color']) {
+                    $paths = CollarVariantImages::pathsForColorAndSize($col, $data['size'] ?? null);
+                    if (!empty($paths[0])) {
+                        $cartImage = $paths[0];
+                    } elseif (!empty($col['image'])) {
+                        $cartImage = $col['image'];
+                    }
                     break;
                 }
             }

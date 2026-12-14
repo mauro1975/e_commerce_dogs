@@ -84,6 +84,9 @@
                     <h5 style="font-weight:700;margin-bottom:20px;">Colori e taglie</h5>
                     <p style="font-size:13px;color:#888;margin:-12px 0 16px;">
                         I colori si gestiscono in <a href="{{ route('admin.colors') }}">Admin → Colori</a>.
+                        <span id="createPerSizeImgHint" style="display:{{ ($isOldCollar || $isOldHarness) ? 'inline' : 'none' }};">
+                            Per <strong>collari e pettorine</strong>, carica le foto per ogni <strong>colore e taglia</strong>.
+                        </span>
                     </p>
 
                     @php
@@ -161,9 +164,60 @@
                                     <span style="width:14px;height:14px;border-radius:50%;background:{{ $colorHex }};display:inline-block;"></span>
                                     Foto per {{ $colorName }}
                                 </label>
-                                <div id="createColorPreviews_{{ $slugCreate }}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;"></div>
-                                <input type="file" name="color_images[{{ $colorName }}][]" class="form-control form-control-sm" accept="image/*" multiple
-                                       onchange="previewCreateColorImgs(this, '{{ $slugCreate }}')">
+                                @php $isOldPerSize = $isOldCollar || $isOldHarness; @endphp
+                                <div class="create-color-flat-imgs" style="display:{{ $isOldPerSize ? 'none' : 'block' }};">
+                                    <div id="createColorPreviews_{{ $slugCreate }}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;"></div>
+                                    <input type="file" name="color_images[{{ $colorName }}][]" class="form-control form-control-sm" accept="image/*" multiple
+                                           onchange="previewCreateColorImgs(this, '{{ $slugCreate }}')">
+                                </div>
+                                <div class="create-per-size-imgs-wrap" style="display:{{ $isOldPerSize ? 'block' : 'none' }};">
+                                    <div class="create-per-size-imgs-collar" style="display:{{ $isOldCollar ? 'block' : 'none' }};">
+                                    @foreach($collarSizes as $sizeCode)
+                                        @php
+                                            $sizeSlugCreate = $slugCreate.'-'.Str::slug($sizeCode);
+                                            $sizeLabelCreate = \App\Support\CollarSizeOptions::label(
+                                                collect($collarSizePresets)->firstWhere('size', $sizeCode) ?? ['size' => $sizeCode]
+                                            );
+                                            $sizeVisibleCreate = $isOldCollar && in_array($sizeCode, $oldSizes);
+                                        @endphp
+                                        <div class="per-size-img-block"
+                                             data-size-code="{{ $sizeCode }}"
+                                             style="display:{{ $sizeVisibleCreate ? 'block' : 'none' }};border-top:1px solid #e8e8e8;margin-top:8px;padding-top:8px;">
+                                            <div style="font-size:12px;font-weight:600;margin-bottom:6px;">
+                                                Taglia <strong>{{ $sizeCode }}</strong>
+                                                <span style="font-weight:400;color:#888;">— {{ $sizeLabelCreate }}</span>
+                                            </div>
+                                            <div id="createColorPreviews_{{ $sizeSlugCreate }}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px;"></div>
+                                            <input type="file" name="color_size_images[{{ $colorName }}][{{ $sizeCode }}][]"
+                                                   class="form-control form-control-sm" accept="image/*" multiple
+                                                   onchange="previewCreateColorImgs(this, '{{ $sizeSlugCreate }}')">
+                                        </div>
+                                    @endforeach
+                                    </div>
+                                    <div class="create-per-size-imgs-harness" style="display:{{ $isOldHarness ? 'block' : 'none' }};">
+                                    @foreach($harnessSizes as $sizeCode)
+                                        @php
+                                            $sizeSlugCreate = $slugCreate.'-h-'.Str::slug($sizeCode);
+                                            $sizeLabelCreate = \App\Support\HarnessSizeOptions::label(
+                                                collect($harnessSizePresets)->firstWhere('size', $sizeCode) ?? ['size' => $sizeCode]
+                                            );
+                                            $sizeVisibleCreate = $isOldHarness && in_array($sizeCode, $oldSizes);
+                                        @endphp
+                                        <div class="per-size-img-block"
+                                             data-size-code="{{ $sizeCode }}"
+                                             style="display:{{ $sizeVisibleCreate ? 'block' : 'none' }};border-top:1px solid #e8e8e8;margin-top:8px;padding-top:8px;">
+                                            <div style="font-size:12px;font-weight:600;margin-bottom:6px;">
+                                                Taglia <strong>{{ $sizeCode }}</strong>
+                                                <span style="font-weight:400;color:#888;">— {{ $sizeLabelCreate }}</span>
+                                            </div>
+                                            <div id="createColorPreviews_{{ $sizeSlugCreate }}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px;"></div>
+                                            <input type="file" name="color_size_images[{{ $colorName }}][{{ $sizeCode }}][]"
+                                                   class="form-control form-control-sm" accept="image/*" multiple
+                                                   onchange="previewCreateColorImgs(this, '{{ $sizeSlugCreate }}')">
+                                        </div>
+                                    @endforeach
+                                    </div>
+                                </div>
                             </div>
                         @endforeach
                     </div>
@@ -183,6 +237,7 @@
                             @foreach($sizeOptions as $size)
                                 <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:14px;">
                                     <input type="checkbox" name="sizes[]" value="{{ $size }}"
+                                           class="create-size-cb"
                                            {{ in_array($size, $oldSizes) ? 'checked' : '' }}>
                                     @if($isOldCatalogSize && isset($catalogSizeLabelMap[$size]))
                                         <span style="font-size:13px;line-height:1.35;">{{ $catalogSizeLabelMap[$size] }}</span>
@@ -274,7 +329,7 @@ function renderCreateSizeCheckboxes(mode) {
             : (mode === 'harness' ? harnessSizePresetsJs : sweaterSizesJs.map(s => ({ size: s, label: s }))));
     box.innerHTML = items.map(item => `
         <label style="display:flex;align-items:flex-start;gap:8px;cursor:pointer;font-size:14px;">
-            <input type="checkbox" name="sizes[]" value="${item.size}">
+            <input type="checkbox" name="sizes[]" value="${item.size}" class="create-size-cb">
             ${isCatalog
                 ? `<span style="font-size:13px;line-height:1.35;">${item.label}</span>`
                 : `<span style="min-width:32px;height:28px;padding:0 8px;border:1.5px solid #ddd;border-radius:4px;font-size:12px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;">${item.size}</span>`}
@@ -283,6 +338,33 @@ function renderCreateSizeCheckboxes(mode) {
     if (hintCollar) hintCollar.style.display = mode === 'collar' ? 'block' : 'none';
     if (hintLeash) hintLeash.style.display = mode === 'leash' ? 'block' : 'none';
     if (hintHarness) hintHarness.style.display = mode === 'harness' ? 'block' : 'none';
+    syncCreateCollarPhotoUi();
+}
+
+function syncCreateCollarPhotoUi() {
+    const select = document.getElementById('createProductCategory');
+    const mode = select ? createProductCategorySizeMode(select) : 'sweater';
+    const perSize = mode === 'collar' || mode === 'harness';
+    const hint = document.getElementById('createPerSizeImgHint');
+    if (hint) hint.style.display = perSize ? 'inline' : 'none';
+    document.querySelectorAll('.create-color-flat-imgs').forEach(el => {
+        el.style.display = perSize ? 'none' : 'block';
+    });
+    document.querySelectorAll('.create-per-size-imgs-wrap').forEach(el => {
+        el.style.display = perSize ? 'block' : 'none';
+    });
+    document.querySelectorAll('.create-per-size-imgs-collar').forEach(el => {
+        el.style.display = mode === 'collar' ? 'block' : 'none';
+    });
+    document.querySelectorAll('.create-per-size-imgs-harness').forEach(el => {
+        el.style.display = mode === 'harness' ? 'block' : 'none';
+    });
+    if (!perSize) return;
+    const active = [...document.querySelectorAll('#createSizesCheckboxes .create-size-cb:checked')].map(cb => cb.value);
+    const scope = mode === 'collar' ? '.create-per-size-imgs-collar' : '.create-per-size-imgs-harness';
+    document.querySelectorAll(`${scope} .per-size-img-block`).forEach(block => {
+        block.style.display = active.includes(block.dataset.sizeCode) ? 'block' : 'none';
+    });
 }
 
 function categoryHasNoSizes(selectEl) {
@@ -305,6 +387,10 @@ function createProductCategorySizeMode(selectEl) {
 document.getElementById('createProductCategory')?.addEventListener('change', function () {
     renderCreateSizeCheckboxes(createProductCategorySizeMode(this));
 });
+document.getElementById('createSizesCheckboxes')?.addEventListener('change', (e) => {
+    if (e.target.classList.contains('create-size-cb')) syncCreateCollarPhotoUi();
+});
+syncCreateCollarPhotoUi();
 
 const _createFilesMap = {}; // slug -> { files: File[], input: HTMLInputElement }
 

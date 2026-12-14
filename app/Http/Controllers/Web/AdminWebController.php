@@ -18,6 +18,7 @@ use App\Models\ProductVariant;
 use App\Models\User;
 use App\Support\CategorySizing;
 use App\Support\CollarSizeOptions;
+use App\Support\CollarVariantImages;
 use App\Support\HarnessSizeOptions;
 use App\Support\LeashSizeOptions;
 use Illuminate\Http\Request;
@@ -144,6 +145,7 @@ class AdminWebController extends Controller
         $selectedSizes  = $request->input('sizes', []);
         $category = Category::findOrFail($data['category_id']);
         $this->applyCategorySizeRules($category, $selectedSizes);
+        $usesPerSizeColorImages = CollarVariantImages::categoryUsesPerSizeImages($category->slug);
 
         // Build available_colors array
         $data['available_colors'] = array_values(array_map(
@@ -154,42 +156,64 @@ class AdminWebController extends Controller
 
         // Handle per-color multi-image uploads
         $dir = public_path('images/products');
-        if (!is_dir($dir)) mkdir($dir, 0755, true);
-        $allPaths      = [];
-        $colorImageMap = []; // colorName => [path1, path2, ...]
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        $allPaths = [];
+        $colorImageMap = [];
 
-        foreach ($selectedColors as $colorName) {
-            $files = $request->file("color_images.{$colorName}") ?? [];
-            if (!is_array($files)) $files = [$files];
-            $colorPaths = [];
-            foreach ($files as $file) {
-                if ($file && $file->isValid()) {
-                    $filename = time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
-                    $file->move($dir, $filename);
-                    $path = 'images/products/' . $filename;
-                    $allPaths[]   = $path;
-                    $colorPaths[] = $path;
+        if ($usesPerSizeColorImages) {
+            $data['available_colors'] = array_values(array_map(function ($c) use ($selectedSizes, $request, $dir) {
+                return CollarVariantImages::applySizeImagesToEntry(
+                    $c,
+                    $c['name'],
+                    $selectedSizes,
+                    [],
+                    $request,
+                    $dir
+                );
+            }, $data['available_colors']));
+            foreach ($data['available_colors'] as $col) {
+                foreach (CollarVariantImages::allPathsFromColorEntry($col) as $path) {
+                    $allPaths[] = $path;
                 }
             }
-            if (!empty($colorPaths)) {
-                $colorImageMap[$colorName] = $colorPaths;
+        } else {
+            foreach ($selectedColors as $colorName) {
+                $files = $request->file("color_images.{$colorName}") ?? [];
+                if (! is_array($files)) {
+                    $files = [$files];
+                }
+                $colorPaths = [];
+                foreach ($files as $file) {
+                    if ($file && $file->isValid()) {
+                        $filename = time().'_'.uniqid().'.'.$file->getClientOriginalExtension();
+                        $file->move($dir, $filename);
+                        $path = 'images/products/'.$filename;
+                        $allPaths[] = $path;
+                        $colorPaths[] = $path;
+                    }
+                }
+                if (! empty($colorPaths)) {
+                    $colorImageMap[$colorName] = $colorPaths;
+                }
             }
+
+            $data['available_colors'] = array_values(array_map(function ($c) use ($colorImageMap) {
+                $name = $c['name'];
+                if (isset($colorImageMap[$name])) {
+                    $c['images'] = $colorImageMap[$name];
+                    $c['image'] = $colorImageMap[$name][0];
+                }
+
+                return $c;
+            }, $data['available_colors']));
         }
 
-        if (!empty($allPaths)) {
-            $data['images'] = $allPaths;
-            $data['image']  = $allPaths[0];
+        if (! empty($allPaths)) {
+            $data['images'] = array_values(array_unique($allPaths));
+            $data['image'] = $data['images'][0];
         }
-
-        // Store per-color images arrays into available_colors
-        $data['available_colors'] = array_values(array_map(function($c) use ($colorImageMap) {
-            $name = $c['name'];
-            if (isset($colorImageMap[$name])) {
-                $c['images'] = $colorImageMap[$name];
-                $c['image']  = $colorImageMap[$name][0];
-            }
-            return $c;
-        }, $data['available_colors']));
 
         $product = Product::create($data);
 
@@ -226,6 +250,7 @@ class AdminWebController extends Controller
         $isCollarProduct = $collarCategoryId && (int) $product->category_id === (int) $collarCategoryId;
         $isLeashProduct = $leashCategoryId && (int) $product->category_id === (int) $leashCategoryId;
         $isHarnessProduct = $harnessCategoryId && (int) $product->category_id === (int) $harnessCategoryId;
+        $usesPerSizeColorImages = $isCollarProduct || $isHarnessProduct;
         $isCatalogSizeProduct = $isCollarProduct || $isLeashProduct || $isHarnessProduct;
         $catalogSizePresets = $isCollarProduct
             ? $collarSizePresets
@@ -257,6 +282,7 @@ class AdminWebController extends Controller
             'isCollarProduct',
             'isLeashProduct',
             'isHarnessProduct',
+            'usesPerSizeColorImages',
             'isCatalogSizeProduct',
             'catalogSizePresets',
             'productUsesSizes',
@@ -366,9 +392,45 @@ class AdminWebController extends Controller
 
         $colorUploadDir = $productUploadDir;
 
+        $category = Category::findOrFail($request->input('category_id', $product->category_id));
+        $data['category_id'] = $category->id;
+        $selectedSizes = $request->input('sizes', []);
+        $this->applyCategorySizeRules($category, $selectedSizes);
+        $data['available_sizes'] = array_values($selectedSizes);
+        $usesPerSizeColorImages = CollarVariantImages::categoryUsesPerSizeImages($category->slug);
+
+        $existingColorImagesBySizeMap = [];
+        foreach ($existingColors as $ec) {
+            if (is_array($ec) && isset($ec['name']) && ! empty($ec['images_by_size']) && is_array($ec['images_by_size'])) {
+                $existingColorImagesBySizeMap[$ec['name']] = $ec['images_by_size'];
+            }
+        }
+
         $data['available_colors'] = array_values(array_map(
-            function ($n) use ($colorMap, $existingColorImagesMap, $deleteColorImages, $request, $colorUploadDir) {
+            function ($n) use (
+                $colorMap,
+                $existingColorImagesMap,
+                $existingColorImagesBySizeMap,
+                $deleteColorImages,
+                $request,
+                $colorUploadDir,
+                $usesPerSizeColorImages,
+                $selectedSizes
+            ) {
                 $entry = ['name' => $n, 'hex' => $colorMap[$n] ?? '#cccccc'];
+
+                if ($usesPerSizeColorImages) {
+                    $existingBySize = $existingColorImagesBySizeMap[$n] ?? [];
+
+                    return CollarVariantImages::applySizeImagesToEntry(
+                        $entry,
+                        $n,
+                        $selectedSizes,
+                        $existingBySize,
+                        $request,
+                        $colorUploadDir
+                    );
+                }
 
                 // Start with existing images for this color
                 $currentImgs = $existingColorImagesMap[$n] ?? [];
@@ -379,47 +441,57 @@ class AdminWebController extends Controller
                     if (file_exists(public_path($delPath))) {
                         @unlink(public_path($delPath));
                     }
-                    $currentImgs = array_values(array_filter($currentImgs, fn($p) => $p !== $delPath));
+                    $currentImgs = array_values(array_filter($currentImgs, fn ($p) => $p !== $delPath));
                 }
 
                 // Append newly uploaded images
                 $files = $request->file("color_images.{$n}") ?? [];
-                if (!is_array($files)) $files = [$files];
+                if (! is_array($files)) {
+                    $files = [$files];
+                }
                 foreach ($files as $file) {
                     if ($file && $file->isValid()) {
-                        $filename = time() . '_' . uniqid() . '.' . $file->getClientOriginalExtension();
+                        $filename = time().'_'.uniqid().'.'.$file->getClientOriginalExtension();
                         $file->move($colorUploadDir, $filename);
-                        $currentImgs[] = 'images/products/' . $filename;
+                        $currentImgs[] = 'images/products/'.$filename;
                     }
                 }
 
-                if (!empty($currentImgs)) {
+                if (! empty($currentImgs)) {
                     $entry['images'] = array_values($currentImgs);
-                    $entry['image']  = $currentImgs[0];
+                    $entry['image'] = $currentImgs[0];
                 }
+
                 return $entry;
             },
             $selectedColors
         ));
-        $category = Category::findOrFail($data['category_id']);
-        $selectedSizes = $request->input('sizes', []);
-        $this->applyCategorySizeRules($category, $selectedSizes);
-        $data['available_sizes'] = array_values($selectedSizes);
 
         // Foto rimosse dalla galleria principale: togli anche dai colori (altrimenti il merge le reinserisce)
         if ($deletedGalleryPaths !== []) {
-            $data['available_colors'] = array_values(array_map(function ($col) use ($deletedGalleryPaths) {
-                if (empty($col['images']) || ! is_array($col['images'])) {
-                    return $col;
-                }
-                $col['images'] = array_values(array_filter(
-                    $col['images'],
-                    fn ($p) => ! in_array($p, $deletedGalleryPaths, true)
-                ));
-                if ($col['images'] === []) {
-                    unset($col['images'], $col['image']);
-                } else {
-                    $col['image'] = $col['images'][0];
+            $data['available_colors'] = array_values(array_map(function ($col) use ($deletedGalleryPaths, $data) {
+                $col = CollarVariantImages::stripDeletedPathsFromEntry($col, $deletedGalleryPaths);
+                if (! empty($col['images_by_size']) && is_array($col['images_by_size'])) {
+                    $flat = CollarVariantImages::flattenGalleryPaths(
+                        $col['images_by_size'],
+                        $data['available_sizes'] ?? array_keys($col['images_by_size'])
+                    );
+                    if ($flat !== []) {
+                        $col['images'] = $flat;
+                        $col['image'] = $flat[0];
+                    } else {
+                        unset($col['images'], $col['image'], $col['images_by_size']);
+                    }
+                } elseif (! empty($col['images']) && is_array($col['images'])) {
+                    $col['images'] = array_values(array_filter(
+                        $col['images'],
+                        fn ($p) => ! in_array($p, $deletedGalleryPaths, true)
+                    ));
+                    if ($col['images'] === []) {
+                        unset($col['images'], $col['image']);
+                    } else {
+                        $col['image'] = $col['images'][0];
+                    }
                 }
 
                 return $col;
@@ -439,7 +511,7 @@ class AdminWebController extends Controller
         // Merge general gallery with per-color images (unique, gallery first)
         $allColorImgs = [];
         foreach ($data['available_colors'] as $col) {
-            foreach ($col['images'] ?? (isset($col['image']) ? [$col['image']] : []) as $img) {
+            foreach (CollarVariantImages::allPathsFromColorEntry($col) as $img) {
                 if ($deletedGalleryPaths !== [] && in_array($img, $deletedGalleryPaths, true)) {
                     continue;
                 }

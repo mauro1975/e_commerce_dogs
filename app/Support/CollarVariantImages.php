@@ -64,15 +64,42 @@ class CollarVariantImages
      * @param  array<string, mixed>  $colorEntry
      * @return list<string>
      */
-    public static function pathsForColorAndSize(array $colorEntry, ?string $size): array
+    /**
+     * @param  list<string>  $sizeOrder
+     * @return list<string>
+     */
+    public static function pathsForColorAndSize(array $colorEntry, ?string $size, array $sizeOrder = []): array
     {
         $bySize = $colorEntry['images_by_size'] ?? [];
         if (! is_array($bySize)) {
             $bySize = [];
         }
 
-        if ($size !== null && $size !== '' && ! empty($bySize[$size]) && is_array($bySize[$size])) {
-            return array_values(array_filter($bySize[$size], fn ($p) => is_string($p) && $p !== ''));
+        $usesPerSize = $bySize !== [];
+
+        if ($size !== null && $size !== '') {
+            if (! empty($bySize[$size]) && is_array($bySize[$size])) {
+                return array_values(array_filter($bySize[$size], fn ($p) => is_string($p) && $p !== ''));
+            }
+
+            if ($usesPerSize) {
+                return [];
+            }
+        }
+
+        if ($usesPerSize) {
+            $keys = $sizeOrder !== [] ? $sizeOrder : array_keys($bySize);
+            foreach ($keys as $sizeKey) {
+                if (empty($bySize[$sizeKey]) || ! is_array($bySize[$sizeKey])) {
+                    continue;
+                }
+                $paths = array_values(array_filter($bySize[$sizeKey], fn ($p) => is_string($p) && $p !== ''));
+                if ($paths !== []) {
+                    return $paths;
+                }
+            }
+
+            return [];
         }
 
         if (! empty($colorEntry['images']) && is_array($colorEntry['images'])) {
@@ -105,14 +132,10 @@ class CollarVariantImages
             $map[$name] = [];
             foreach ($sizes as $size) {
                 $size = (string) $size;
-                $paths = self::pathsForColorAndSize($col, $size);
+                $paths = self::pathsForColorAndSize($col, $size, $sizes);
                 if ($paths !== []) {
                     $map[$name][$size] = array_map($assetUrl, $paths);
                 }
-            }
-            $fallback = self::pathsForColorAndSize($col, null);
-            if ($fallback !== []) {
-                $map[$name]['_default'] = array_map($assetUrl, $fallback);
             }
         }
 

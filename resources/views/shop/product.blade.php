@@ -385,7 +385,7 @@
 .pdp-collar-size-option:first-child { border-top: none; }
 .pdp-collar-size-option:hover:not(.is-disabled) { background: #fafafa; }
 .pdp-collar-size-option.is-selected { font-weight: 600; }
-.pdp-collar-size-option.is-disabled { color: #b5b5b5; cursor: not-allowed; }
+.pdp-collar-size-option.is-disabled { color: #b5b5b5; cursor: pointer; }
 .pdp-collar-size-option.is-disabled .pdp-collar-size-option-text { color: #b5b5b5; }
 .pdp-collar-size-status { font-size: 13px; white-space: nowrap; flex-shrink: 0; color: #3d7a5a; font-style: italic; }
 .pdp-collar-size-status.is-out { color: #b5b5b5; }
@@ -494,8 +494,14 @@
 
 @section('content')
 @php
-    $imgs = is_array($product->images) ? $product->images : (json_decode($product->images, true) ?? []);
-    if(empty($imgs) && $product->image) $imgs = [$product->image];
+    $usesPerSizeColorImagesPdp = $usesPerSizeColorImages ?? (($isCollarProduct ?? false) || ($isHarnessProduct ?? false));
+    $imgs = [];
+    if (! $usesPerSizeColorImagesPdp) {
+        $imgs = is_array($product->images) ? $product->images : (json_decode($product->images, true) ?? []);
+        if (empty($imgs) && $product->image) {
+            $imgs = [$product->image];
+        }
+    }
     $placeholder = 'https://placehold.co/600x600/f8f8f6/9ad7a0?text='.urlencode($product->name);
     $colors = is_array($product->available_colors) ? $product->available_colors : (json_decode($product->available_colors ?? '[]', true) ?? []);
     $sizes = $sizes ?? (is_array($product->available_sizes) ? $product->available_sizes : (json_decode($product->available_sizes ?? '[]', true) ?? []));
@@ -510,23 +516,32 @@
     }
 
     $collarVariantImgsMap = $collarVariantImgsMap ?? [];
-    $usesPerSizeColorImagesPdp = $usesPerSizeColorImages ?? (($isCollarProduct ?? false) || ($isHarnessProduct ?? false));
 
-    // Override initial display with first color's images if available
-    if (!empty($colors)) {
-        $firstCol = $colors[0];
-        $firstColName = $firstCol['name'] ?? '';
-        $firstSize = $sizes[0] ?? null;
-        if ($usesPerSizeColorImagesPdp && $firstColName !== '') {
-            $firstPaths = \App\Support\CollarVariantImages::pathsForColorAndSize($firstCol, $firstSize);
-            if (!empty($firstPaths)) {
-                $imgs = $firstPaths;
+    if ($usesPerSizeColorImagesPdp && ! empty($colors)) {
+        $colorParam = request()->query('color');
+        $startCol = null;
+        if ($colorParam) {
+            foreach ($colors as $col) {
+                if (is_array($col) && ($col['name'] ?? '') === $colorParam) {
+                    $startCol = $col;
+                    break;
+                }
             }
-        } else {
-            $firstColImgs = !empty($firstCol['images']) ? $firstCol['images'] : (!empty($firstCol['image']) ? [$firstCol['image']] : []);
-            if (!empty($firstColImgs)) {
-                $imgs = $firstColImgs;
+        }
+        if (! $startCol && ! empty($colors[0]) && is_array($colors[0])) {
+            $startCol = $colors[0];
+        }
+        if ($startCol) {
+            $firstPaths = \App\Support\CollarVariantImages::pathsForColorAndSize($startCol, $sizes[0] ?? null, $sizes);
+            if ($firstPaths === [] && is_array($startCol['images_by_size'] ?? null)) {
+                foreach ($sizes as $sizeCode) {
+                    $firstPaths = \App\Support\CollarVariantImages::pathsForColorAndSize($startCol, (string) $sizeCode, $sizes);
+                    if ($firstPaths !== []) {
+                        break;
+                    }
+                }
             }
+            $imgs = $firstPaths;
         }
     }
 
@@ -790,6 +805,7 @@
 const colorImages = @json($colorImgsMap);
 const collarVariantImages = @json($collarVariantImgsMap);
 const pdpUsesPerSizeImages = @json($usesPerSizeColorImagesPdp ?? false);
+const pdpCollarSizeOrder = @json(array_values($sizes ?? []));
 const pdpBaseName = @json($product->name);
 const pdpPreloaded = new Set();
 let pdpGalleryImgs = [];
@@ -852,7 +868,7 @@ function refreshCollarSizeOptions() {
         const stock = stockForCollarSize(size);
         const disabled = stock <= 0;
         btn.classList.toggle('is-disabled', disabled);
-        btn.disabled = disabled;
+        btn.disabled = false;
         btn.setAttribute('aria-disabled', disabled ? 'true' : 'false');
         const statusEl = btn.querySelector('.pdp-collar-size-status');
         if (statusEl) {
@@ -864,14 +880,21 @@ function refreshCollarSizeOptions() {
         if (!disabled && size === current) currentStillOk = true;
     });
 
+    const color = (pdpCurrentColor() || '').trim();
+    const sizeWithPhotos = pdpFirstSizeWithPhotos(color);
+    let preferredBtn = null;
+    if (sizeWithPhotos) {
+        preferredBtn = panel.querySelector(`.pdp-collar-size-option[data-size="${sizeWithPhotos}"]`);
+    }
     const firstAvail = [...panel.querySelectorAll('.pdp-collar-size-option')].find(b => !b.classList.contains('is-disabled'));
+    const btnToSelect = preferredBtn || firstAvail;
 
     if (!currentStillOk) {
         if (hidden) hidden.value = '';
         const triggerText = document.getElementById('pdpCollarSizeTriggerText');
         if (triggerText) triggerText.textContent = pdpCollarPlaceholder;
         panel.querySelectorAll('.pdp-collar-size-option').forEach(b => b.classList.remove('is-selected'));
-        if (firstAvail) firstAvail.click();
+        if (btnToSelect) btnToSelect.click();
     }
 }
 
@@ -894,10 +917,16 @@ function initCollarSizeSelect() {
 
     panel.querySelectorAll('.pdp-collar-size-option').forEach(btn => {
         btn.addEventListener('click', () => {
-            if (btn.classList.contains('is-disabled')) return;
-            hidden.value = btn.dataset.size;
+            const sizeKey = btn.dataset.size;
+            const color = (pdpCurrentColor() || '').trim();
+            const hasPhotos = pdpUsesPerSizeImages
+                && collarVariantImages[color]
+                && collarVariantImages[color][sizeKey]?.length;
+            if (btn.classList.contains('is-disabled') && !hasPhotos) return;
+            hidden.value = sizeKey;
             if (triggerText) {
-                triggerText.textContent = `${btn.dataset.label} — ${pdpSizeAvailable}`;
+                const soldOut = btn.classList.contains('is-disabled');
+                triggerText.textContent = `${btn.dataset.label} — ${soldOut ? pdpSizeSoldOut : pdpSizeAvailable}`;
             }
             panel.querySelectorAll('.pdp-collar-size-option').forEach(b => b.classList.remove('is-selected'));
             btn.classList.add('is-selected');
@@ -964,10 +993,22 @@ function resolvePdpImages(color, size) {
         const bySize = collarVariantImages[color];
         if (bySize) {
             if (size && bySize[size]?.length) return bySize[size];
-            if (bySize._default?.length) return bySize._default;
+            for (const s of pdpCollarSizeOrder) {
+                if (bySize[s]?.length) return bySize[s];
+            }
         }
+        return [];
     }
     return colorImages[color] || [];
+}
+
+function pdpFirstSizeWithPhotos(color) {
+    if (!pdpUsesPerSizeImages || !collarVariantImages[color]) return null;
+    const bySize = collarVariantImages[color];
+    for (const s of pdpCollarSizeOrder) {
+        if (bySize[s]?.length) return s;
+    }
+    return null;
 }
 
 function pdpSelectedSize() {
@@ -979,7 +1020,11 @@ function refreshPdpImagesForVariant() {
     const color = pdpCurrentColor();
     const size = pdpSelectedSize();
     const imgs = resolvePdpImages(color, size);
-    if (imgs.length) updatePdpImages(imgs, color);
+    if (imgs.length) {
+        updatePdpImages(imgs, color);
+    } else if (pdpUsesPerSizeImages) {
+        updatePdpImages([], color);
+    }
 }
 
 function selectColor(name, el) {
